@@ -14,7 +14,7 @@ class ArticleService:
     """Article service class."""
 
     @staticmethod
-    def get_article(db: Session, article_id: int) -> Optional[Article]:
+    def get_article(db: Session, article_id: str) -> Optional[Article]:
         """Get article by ID."""
         return db.query(Article).filter(Article.id == article_id).first()
 
@@ -28,19 +28,21 @@ class ArticleService:
         db: Session, skip: int = 0, limit: int = 100, published_only: bool = False
     ) -> List[Article]:
         """Get list of articles."""
-        query = db.query(Article)
+        from app.models.article import ArticleStatus
+        query = db.query(Article).filter(Article.is_active == "true")
         if published_only:
-            query = query.filter(Article.is_published == True)
+            query = query.filter(Article.status == ArticleStatus.PUBLISHED)
         return query.order_by(Article.created_at.desc()).offset(skip).limit(limit).all()
 
     @staticmethod
     def get_articles_by_author(
-        db: Session, author_id: int, skip: int = 0, limit: int = 100
+        db: Session, author_id: str, skip: int = 0, limit: int = 100
     ) -> List[Article]:
         """Get articles by author."""
         return (
             db.query(Article)
             .filter(Article.author_id == author_id)
+            .filter(Article.is_active == "true")
             .order_by(Article.created_at.desc())
             .offset(skip)
             .limit(limit)
@@ -48,7 +50,7 @@ class ArticleService:
         )
 
     @staticmethod
-    def create_article(db: Session, article: ArticleCreate, author_id: int) -> Article:
+    def create_article(db: Session, article: ArticleCreate, author_id: str) -> Article:
         """Create a new article."""
         slug = create_slug(article.title)
         
@@ -73,7 +75,7 @@ class ArticleService:
 
     @staticmethod
     def update_article(
-        db: Session, article_id: int, article_update: ArticleUpdate, user_id: int
+        db: Session, article_id: str, article_update: ArticleUpdate, user_id: str
     ) -> Optional[Article]:
         """Update article."""
         db_article = db.query(Article).filter(Article.id == article_id).first()
@@ -86,9 +88,8 @@ class ArticleService:
         if "title" in update_data:
             update_data["slug"] = create_slug(update_data["title"])
 
-        # Set published_at when publishing
-        if update_data.get("is_published") and not db_article.is_published:
-            update_data["published_at"] = datetime.utcnow()
+        # Update timestamp
+        update_data["updated_at"] = datetime.utcnow().isoformat()
 
         for field, value in update_data.items():
             setattr(db_article, field, value)
@@ -98,7 +99,7 @@ class ArticleService:
         return db_article
 
     @staticmethod
-    def delete_article(db: Session, article_id: int, user_id: int) -> bool:
+    def delete_article(db: Session, article_id: str, user_id: str) -> bool:
         """Delete article."""
         db_article = db.query(Article).filter(Article.id == article_id).first()
         if not db_article or db_article.author_id != user_id:
@@ -110,13 +111,15 @@ class ArticleService:
     @staticmethod
     def search_articles(db: Session, query: str, skip: int = 0, limit: int = 100) -> List[Article]:
         """Search articles by title or content."""
+        from app.models.article import ArticleStatus
         search_query = f"%{query}%"
         return (
             db.query(Article)
             .filter(
                 (Article.title.ilike(search_query)) | (Article.content.ilike(search_query))
             )
-            .filter(Article.is_published == True)
+            .filter(Article.is_active == "true")
+            .filter(Article.status == ArticleStatus.PUBLISHED)
             .order_by(Article.created_at.desc())
             .offset(skip)
             .limit(limit)

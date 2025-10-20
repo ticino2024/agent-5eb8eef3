@@ -2,8 +2,7 @@
 
 from typing import AsyncIterator, Optional
 
-from langchain.agents import AgentExecutor, create_openai_functions_agent
-from langchain_anthropic import ChatAnthropic
+from langchain.agents import AgentExecutor, create_openai_functions_agent, create_openai_tools_agent
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_openai import ChatOpenAI
 from loguru import logger
@@ -31,12 +30,42 @@ class BlogPlatformAgent:
                 streaming=True,
             )
         elif settings.LLM_PROVIDER == "anthropic":
-            self.llm = ChatAnthropic(
+            try:
+                from langchain_anthropic import ChatAnthropic
+                self.llm = ChatAnthropic(
+                    model=settings.LLM_MODEL,
+                    temperature=settings.LLM_TEMPERATURE,
+                    max_tokens=settings.LLM_MAX_TOKENS,
+                    anthropic_api_key=settings.ANTHROPIC_API_KEY,
+                    streaming=True,
+                )
+            except ImportError:
+                logger.warning("langchain_anthropic not properly installed, falling back to OpenAI")
+                self.llm = ChatOpenAI(
+                    model="gpt-3.5-turbo",
+                    temperature=settings.LLM_TEMPERATURE,
+                    max_tokens=settings.LLM_MAX_TOKENS,
+                    openai_api_key=settings.OPENAI_API_KEY,
+                    streaming=True,
+                )
+        elif settings.LLM_PROVIDER == "custom":
+            # Custom endpoint (Ollama, vLLM, or OpenAI-compatible API)
+            if not settings.CUSTOM_LLM_ENDPOINT:
+                raise ValueError("CUSTOM_LLM_ENDPOINT must be set when using custom provider")
+            
+            logger.info(f"Using custom LLM endpoint: {settings.CUSTOM_LLM_ENDPOINT}")
+            logger.info(f"Using model: {settings.LLM_MODEL}")
+            
+            # For SKT AI and similar services, use max_completion_tokens instead of max_tokens
+            self.llm = ChatOpenAI(
                 model=settings.LLM_MODEL,
                 temperature=settings.LLM_TEMPERATURE,
-                max_tokens=settings.LLM_MAX_TOKENS,
-                anthropic_api_key=settings.ANTHROPIC_API_KEY,
+                openai_api_key=settings.CUSTOM_LLM_API_KEY or "not-needed",
+                openai_api_base=settings.CUSTOM_LLM_ENDPOINT,
                 streaming=True,
+                model_kwargs={
+                    "max_completion_tokens": settings.LLM_MAX_TOKENS,
+                }
             )
         else:
             raise ValueError(f"Unsupported LLM provider: {settings.LLM_PROVIDER}")
@@ -74,7 +103,7 @@ Guidelines:
 
 Remember: You have access to the blog platform's database through tools. Use them effectively to provide accurate information."""
 
-    def create_agent_executor(self, session_id: str) -> AgentExecutor:
+    def create_agent_executor(self, session_id: str):
         """
         Create an agent executor for a specific session.
         
@@ -86,12 +115,47 @@ Remember: You have access to the blog platform's database through tools. Use the
         """
         memory = self.memory_manager.get_memory(session_id)
         
-        # Create the agent
-        agent = create_openai_functions_agent(
-            llm=self.llm,
-            tools=self.tools,
-            prompt=self.prompt,
-        )
+        # For models that don't support function calling, use simple conversation
+        if not settings.USE_FUNCTION_CALLING:
+            logger.info("Using simple conversation mode (no function calling)")
+            # Simple prompt without tools
+            simple_prompt = ChatPromptTemplate.from_messages([
+                ("system", "You are a helpful AI assistant for a blog platform. Answer questions about the blog content in a friendly and informative way."),
+                MessagesPlaceholder(variable_name="chat_history", optional=True),
+                ("human", "{input}"),
+            ])
+            
+            from langchain.chains import LLMChain
+            chain = LLMChain(llm=self.llm, prompt=simple_prompt, memory=memory, verbose=True)
+            
+            # Wrap in a compatible interface
+            class SimpleAgentExecutor:
+                def __init__(self, chain):
+                    self.chain = chain
+                
+                async def ainvoke(self, inputs):
+                    result = await self.chain.ainvoke(inputs)
+                    return {"output": result.get("text", result.get("output", str(result)))}
+            
+            return SimpleAgentExecutor(chain)
+        
+        # Create the agent with tools (modern OpenAI API)
+        # Using create_openai_tools_agent instead of create_openai_functions_agent
+        # to support newer API format with role='tool' instead of role='function'
+        try:
+            agent = create_openai_tools_agent(
+                llm=self.llm,
+                tools=self.tools,
+                prompt=self.prompt,
+            )
+            logger.info("Using OpenAI tools agent (modern API)")
+        except Exception as e:
+            logger.warning(f"Failed to create tools agent, falling back to functions agent: {e}")
+            agent = create_openai_functions_agent(
+                llm=self.llm,
+                tools=self.tools,
+                prompt=self.prompt,
+            )
         
         # Create agent executor
         agent_executor = AgentExecutor(

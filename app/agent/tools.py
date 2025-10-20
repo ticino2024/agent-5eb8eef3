@@ -58,13 +58,13 @@ def search_articles_semantic(query: str, top_k: int = 5) -> str:
 
 
 @tool
-def get_article_by_id(article_id: int) -> str:
+def get_article_by_id(article_id: str) -> str:
     """
-    Get full details of a blog article by its ID.
+    Get full details of a blog article by its ID (UUID string).
     Use this when you need complete article information.
     
     Args:
-        article_id: The ID of the article
+        article_id: The UUID of the article (string format)
         
     Returns:
         String containing article details
@@ -78,8 +78,8 @@ def get_article_by_id(article_id: int) -> str:
         
         output = f"**{article.title}**\n\n"
         output += f"Slug: {article.slug}\n"
-        output += f"Author: {article.author.username} ({article.author.email})\n"
-        output += f"Published: {article.is_published}\n"
+        output += f"Author: {article.author.name} ({article.author.email})\n"
+        output += f"Status: {article.status}\n"
         output += f"Created: {article.created_at}\n"
         
         if article.summary:
@@ -116,8 +116,8 @@ def get_article_by_slug(slug: str) -> str:
         
         output = f"**{article.title}** (ID: {article.id})\n\n"
         output += f"Slug: {article.slug}\n"
-        output += f"Author: {article.author.username}\n"
-        output += f"Published: {article.is_published}\n"
+        output += f"Author: {article.author.name}\n"
+        output += f"Status: {article.status}\n"
         
         if article.summary:
             output += f"\nSummary: {article.summary}\n"
@@ -158,9 +158,9 @@ def list_recent_articles(limit: int = 10, published_only: bool = True) -> str:
         
         for i, article in enumerate(articles, 1):
             output += f"{i}. **{article.title}** (ID: {article.id})\n"
-            output += f"   Author: {article.author.username}\n"
+            output += f"   Author: {article.author.name}\n"
             output += f"   Slug: {article.slug}\n"
-            output += f"   Published: {article.is_published}\n"
+            output += f"   Status: {article.status}\n"
             output += f"   Created: {article.created_at}\n"
             
             if article.summary:
@@ -201,7 +201,7 @@ def get_article_comments(article_id: int, limit: int = 20) -> str:
         output = f"Comments for Article {article_id} ({len(comments)}):\n\n"
         
         for i, comment in enumerate(comments, 1):
-            output += f"{i}. **{comment.author.username}** at {comment.created_at}\n"
+            output += f"{i}. **{comment.author.name}** at {comment.created_at}\n"
             output += f"   {comment.content}\n\n"
         
         db.close()
@@ -244,7 +244,7 @@ def get_user_articles(username: str, limit: int = 10) -> str:
         for i, article in enumerate(articles, 1):
             output += f"{i}. **{article.title}** (ID: {article.id})\n"
             output += f"   Slug: {article.slug}\n"
-            output += f"   Published: {article.is_published}\n"
+            output += f"   Status: {article.status}\n"
             output += f"   Created: {article.created_at}\n\n"
         
         db.close()
@@ -279,7 +279,7 @@ def search_articles_by_keyword(keyword: str, limit: int = 10) -> str:
         
         for i, article in enumerate(articles, 1):
             output += f"{i}. **{article.title}** (ID: {article.id})\n"
-            output += f"   Author: {article.author.username}\n"
+            output += f"   Author: {article.author.name}\n"
             output += f"   Slug: {article.slug}\n"
             
             if article.summary:

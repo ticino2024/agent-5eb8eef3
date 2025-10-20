@@ -1,11 +1,17 @@
 """User database model."""
 
-from datetime import datetime
-
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Column, String, Enum as SQLEnum
 from sqlalchemy.orm import relationship
+import enum
 
 from app.db.base import Base
+
+
+class UserRole(str, enum.Enum):
+    """User role enumeration."""
+    ADMIN = "admin"
+    USER = "user"
+    MODERATOR = "moderator"
 
 
 class User(Base):
@@ -13,15 +19,14 @@ class User(Base):
 
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
-    email = Column(String, unique=True, index=True, nullable=False)
-    username = Column(String, unique=True, index=True, nullable=False)
-    hashed_password = Column(String, nullable=False)
-    full_name = Column(String, nullable=True)
-    is_active = Column(Boolean, default=True)
-    is_superuser = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    id = Column(String, primary_key=True, index=True)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(SQLEnum(UserRole), default=UserRole.USER, nullable=False)
+    created_at = Column(String, nullable=False)
+    updated_at = Column(String, nullable=True)
+    is_active = Column(String, default="true", nullable=False)
 
     # Relationships
     articles = relationship("Article", back_populates="author", cascade="all, delete-orphan")
